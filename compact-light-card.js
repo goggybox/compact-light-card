@@ -344,6 +344,10 @@ class CompactLightCard extends HTMLElement {
         this._resizeObserver.observe(this.shadowRoot.querySelector(".card-container"));
       }
     }
+    // Conditional cards may reattach the same element after hiding it.
+    if (this._hass && this.config?.entity && !this._handlersSetup) {
+      this.hass = this._hass;
+    }
   }
 
   disconnectedCallback() {
@@ -377,6 +381,15 @@ class CompactLightCard extends HTMLElement {
     if (this._touchendHandler) {
       document.removeEventListener("touchend", this._touchendHandler);
     }
+    this._cancelArrowInteraction?.();
+    clearTimeout(this._brightnessUpdateTimeout);
+    if (this.pendingUpdate) cancelAnimationFrame(this.pendingUpdate);
+    this.pendingUpdate = null;
+    if (this.isDragging) document.body.style.userSelect = "";
+    this.isDragging = false;
+    this._touchStarted = false;
+    this._dragStartedFromTouch = false;
+    this._handlersSetup = false;
   }
 
   _refreshCard() {
@@ -572,8 +585,6 @@ class CompactLightCard extends HTMLElement {
     if (!this.shadowRoot) return;
     this._hass = hass;
     const entity = this.config.entity;
-    const stateObj = hass.states[entity];
-    const state = stateObj.state;
 
     // get and apply off colours if configured
     const offColours = this._getOffColours();
@@ -607,8 +618,8 @@ class CompactLightCard extends HTMLElement {
     // UPDATE CARD
     this._updateDisplay(name, displayText, brightnessPercent, primaryColour, secondaryColour, icon);
 
-    // only setup handlers once
-    if (this._handlersSetup) return;
+    // Set up listeners once per connection, never while detached.
+    if (!this.isConnected || this._handlersSetup) return;
     this._handlersSetup = true;
 
     // ---------------------------------------------
@@ -695,6 +706,8 @@ class CompactLightCard extends HTMLElement {
         }
       };
 
+      this._cancelArrowInteraction = handlePointerCancel;
+
       // mouse handler
       newArrowEl.addEventListener("mousedown", handlePointerDown);
       newArrowEl.addEventListener("mouseup", handlePointerUp);
@@ -742,16 +755,16 @@ class CompactLightCard extends HTMLElement {
     };
 
     // apply actual brightness to the light (real-time)
-    let updateTimeout;
-    const applyBrightness = (hass, entityId, brightness) => {
+    const applyBrightness = (entityId, brightness) => {
       // timeout prevents too many rapid updates
-      clearTimeout(updateTimeout);
-      updateTimeout = setTimeout(() => {
+      clearTimeout(this._brightnessUpdateTimeout);
+      this._brightnessUpdateTimeout = setTimeout(() => {
+        if (!this.isConnected) return;
         const b = parseFloat(brightness);
         if (isNaN(b)) return;
         const brightness255 = Math.round((b / 100) * 255);
         const clampedBrightness = Math.max(0, Math.min(255, brightness255));
-        hass.callService("light", "turn_on", {
+        this._hass.callService("light", "turn_on", {
           entity_id: entityId,
           brightness: clampedBrightness
         });
@@ -774,9 +787,9 @@ class CompactLightCard extends HTMLElement {
       updateBarPreview(brightness);
       currentBrightness = brightness;
 
-      if (state !== "on") {
+      if (this._hass.states[entity]?.state !== "on") {
         const brightness255 = Math.round((brightness / 100) * 255);
-        hass.callService("light", "turn_on", {
+        this._hass.callService("light", "turn_on", {
           entity_id: this.config.entity,
           brightness: Math.max(1, brightness255)
         });
@@ -805,8 +818,7 @@ class CompactLightCard extends HTMLElement {
     const onDragEnd = () => {
       this.isDragging = false;
       document.body.style.userSelect = "";
-      clearTimeout(updateTimeout);
-      applyBrightness(hass, entity, currentBrightness);
+      applyBrightness(entity, currentBrightness);
 
       // re-enable transition for smooth state updates
       if (barEl.style.transition === "none") {

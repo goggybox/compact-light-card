@@ -4,6 +4,10 @@ Notable changes in each release are documented here.
 
 ---
 
+## Unreleased
+
+- fix: restore brightness dragging when the card reappears after being hidden by a conditional card
+
 ## v0.5.2 - [2025-08-14]
 
 - docs: update `README.md` to improve image references, making them appear in HACS
