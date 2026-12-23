@@ -74,6 +74,16 @@ Alternatively:
 - Ensure the result has the creator as "goggybox".
 - Click download!
 
+## Development validation
+
+Run the dependency-free reconnection regression tests with Node.js 22:
+
+```sh
+node tests/reconnect.test.cjs
+```
+
+The tests exercise the card's mouse and touch event handlers during simulated DOM detachment and reattachment. For a dashboard-level check, wrap the card in a Conditional card, hide and show it, and verify that brightness dragging works each time it reappears.
+
 ## Contributors
 [@berkayopak](https://github.com/berkayopak)
 
